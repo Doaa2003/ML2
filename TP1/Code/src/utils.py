@@ -10,7 +10,6 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.neural_network import MLPClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.metrics import f1_score
-from sklearn.feature_extraction.text import CountVectorizer
 import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.feature_selection import SelectKBest, chi2
@@ -151,18 +150,18 @@ def run_models(X_train, X_test, y_train, y_test):
 
 # 5. Vectorisation Bag of Words
 
-def vectorize_bow(X_train, X_test):
+def vectorize_bow(X_train, X_test, min_df=1):
 
-    vectorizer = CountVectorizer()
+    vectorizer = CountVectorizer(min_df=min_df)
 
     X_train_bow = vectorizer.fit_transform(X_train)
     X_test_bow = vectorizer.transform(X_test)
 
     return X_train_bow, X_test_bow, vectorizer
 
-def vectorize_tfidf(X_train, X_test):
+def vectorize_tfidf(X_train, X_test, min_df=1):
 
-    vectorizer = TfidfVectorizer()
+    vectorizer = TfidfVectorizer(min_df=min_df)
 
     X_train_tfidf = vectorizer.fit_transform(X_train)
     X_test_tfidf = vectorizer.transform(X_test)
@@ -230,3 +229,19 @@ def print_top_words(model, feature_names, n_top_words):
         ])
         print(message)
     print()
+
+
+# 7. Analyse du filtrage des mots rares
+
+def analyse_min_df(X_train, values=(1, 2, 5, 10, 20, 30, 50)):
+    results = []
+
+    for min_df in values:
+        vectorizer = CountVectorizer(min_df=min_df)
+        vectorizer.fit(X_train)
+        results.append({
+            "min_df": min_df,
+            "Vocabulary Size": len(vectorizer.vocabulary_)
+        })
+
+    return pd.DataFrame(results)
