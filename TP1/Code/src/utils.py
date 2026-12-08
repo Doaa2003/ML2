@@ -6,10 +6,14 @@ from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from sklearn.model_selection import train_test_split
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.neural_network import MLPClassifier
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import f1_score
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.neural_network import MLPRegressor
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.metrics import mean_absolute_error
+from langdetect import detect, LangDetectException, DetectorFactory
+from functools import lru_cache
+
+DetectorFactory.seed = 42
 import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.feature_selection import SelectKBest, chi2
@@ -56,67 +60,117 @@ def plot_target(df, target):
 
 # 2. Prétraitement des données textuelles
 
-def preprocess_text(
-    text,
-    stop_words=set(stopwords.words("english")) - {"no", "not", "nor"},
-    lemmatizer=WordNetLemmatizer()
-):
+LANG_MAPPING = {
+    "en": "english", "fr": "french", "es": "spanish",
+    "de": "german", "it": "italian", "pt": "portuguese",
+    "nl": "dutch", "da": "danish", "hu": "hungarian",
+    "tr": "turkish", "ro": "romanian"
+}
+NEGATIONS = {
+    "en": {"no", "not", "nor", "never"},
+    "fr": {"ne", "n", "pas", "jamais", "non", "ni", "sans", "plus"},
+    "es": {"no", "ni", "nunca", "jamás", "sin"},
+    "de": {"nicht", "kein", "keine", "keinen", "nie", "nein", "ohne"},
+    "it": {"non", "no", "mai", "né", "senza"},
+    "pt": {"não", "nem", "nunca", "jamais", "sem"},
+    "nl": {"niet", "geen", "nooit", "nee", "zonder"},
+    "da": {"ikke", "ingen", "aldrig", "nej", "uden"},
+    "hu": {"nem", "ne", "sem", "soha", "nélkül"},
+    "tr": {"hayır", "değil", "yok", "asla"},
+    "ro": {"nu", "nici", "niciodată", "fără"}
+}
 
-    # Transformation en minuscules
+
+def detect_language(text):
+    if not isinstance(text, str) or not text.strip():
+        return "unknown"
+    try:
+        return detect(text)
+    except LangDetectException:
+        return "unknown"
+
+
+@lru_cache(maxsize=None)
+def language_stopwords(lang):
+    nltk_lang = LANG_MAPPING.get(lang)
+    if nltk_lang is None:
+        return set()
+    return set(stopwords.words(nltk_lang)) - NEGATIONS.get(lang, set())
+
+
+def preprocess_text(text, lang=None):
+    if not isinstance(text, str):
+        return []
+    if lang is None:
+        lang = detect_language(text)
+
     text = text.lower()
+    if lang == "en":
+        text = text.replace("’", "'")
+        text = text.replace("can't", "can not")
+        text = text.replace("won't", "will not")
+        text = text.replace("n't", " not")
 
-    # Conservation des négations
-    text = text.replace("’", "'")
-    text = text.replace("can't", "can not")
-    text = text.replace("won't", "will not")
-    text = text.replace("n't", " not")
-
-    # Suppression de la ponctuation
     text = re.sub(r"[^\w\s]", " ", text)
-
-    # Tokenisation
     tokens = text.split()
+    tokens = [word for word in tokens if word not in language_stopwords(lang)]
 
-    # Suppression des stop words
-    tokens = [word for word in tokens if word not in stop_words]
-
-    # Lemmatisation
-    tokens = [lemmatizer.lemmatize(word) for word in tokens]
+    # WordNet est un lemmatiseur anglais.
+    if lang == "en":
+        lemmatizer = WordNetLemmatizer()
+        tokens = [lemmatizer.lemmatize(word) for word in tokens]
 
     return tokens
 
 
 # 3. Séparation des données
 
-def split_data(X, y, test_size=0.2):
+def split_data(X, y, test_size=0.2, sample_size=None, random_state=42):
+    if sample_size is not None and sample_size < len(X):
+        X, _, y, _ = train_test_split(
+            X,
+            y,
+            train_size=sample_size,
+            random_state=random_state,
+            stratify=y
+        )
+
     return train_test_split(
         X,
         y,
         test_size=test_size,
-        random_state=42,
+        random_state=random_state,
         stratify=y
     )
 
 
 # 4. Apprentissage et évaluation
 
-def run_models(X_train, X_test, y_train, y_test):
+def run_models(
+    X_train,
+    X_test,
+    y_train,
+    y_test,
+    rf_estimators=100,
+    mlp_max_iter=300,
+    knn_neighbors=5
+):
 
     models = {
-        "Random Forest": RandomForestClassifier(
-            n_estimators=100,
+        "Random Forest": RandomForestRegressor(
+            n_estimators=rf_estimators,
             random_state=42,
             n_jobs=-1
         ),
 
-        "MLP": MLPClassifier(
+        "MLP": MLPRegressor(
             hidden_layer_sizes=(100, 50),
-            max_iter=300,
+            max_iter=mlp_max_iter,
             random_state=42
         ),
 
-        "KNN": KNeighborsClassifier(
-            n_neighbors=5,
+        "KNN": KNeighborsRegressor(
+            n_neighbors=knn_neighbors,
             metric="cosine",
             n_jobs=-1
         )
@@ -127,22 +181,19 @@ def run_models(X_train, X_test, y_train, y_test):
     for name, model in models.items():
 
         # Entraînement
+        print(f"Entraînement de {name}...", flush=True)
         model.fit(X_train, y_train)
 
-        # Prédiction
+        # Prédiction numérique (sans arrondi)
         y_pred = model.predict(X_test)
 
         # Evaluation
-        score = f1_score(
-            y_test,
-            y_pred,
-            average="macro",
-            zero_division=0
-        )
+        score = mean_absolute_error(y_test, y_pred)
+        print(f"{name} : MAE = {score:.4f}", flush=True)
 
         results.append({
             "Model": name,
-            "F1 Macro": score
+            "MAE": score
         })
 
     return pd.DataFrame(results)
@@ -150,18 +201,24 @@ def run_models(X_train, X_test, y_train, y_test):
 
 # 5. Vectorisation Bag of Words
 
-def vectorize_bow(X_train, X_test, min_df=1):
+def vectorize_bow(X_train, X_test, min_df=10, max_features=4000):
 
-    vectorizer = CountVectorizer(min_df=min_df)
+    vectorizer = CountVectorizer(
+        min_df=min_df,
+        max_features=max_features
+    )
 
     X_train_bow = vectorizer.fit_transform(X_train)
     X_test_bow = vectorizer.transform(X_test)
 
     return X_train_bow, X_test_bow, vectorizer
 
-def vectorize_tfidf(X_train, X_test, min_df=1):
+def vectorize_tfidf(X_train, X_test, min_df=10, max_features=4000):
 
-    vectorizer = TfidfVectorizer(min_df=min_df)
+    vectorizer = TfidfVectorizer(
+        min_df=min_df,
+        max_features=max_features
+    )
 
     X_train_tfidf = vectorizer.fit_transform(X_train)
     X_test_tfidf = vectorizer.transform(X_test)
@@ -199,9 +256,9 @@ def get_best_features(selector, vectorizer, n=20):
         "Chi2 Score", ascending=False
     ).head(n)
 
-def select_features(X_train, X_test, y_train, k=5000):
+def select_features(X_train, X_test, y_train, k=1000):
 
-    selector = SelectKBest(score_func=chi2, k=k)
+    selector = SelectKBest(score_func=chi2, k=min(k, X_train.shape[1]))
 
     X_train_selected = selector.fit_transform(X_train, y_train)
     X_test_selected = selector.transform(X_test)
