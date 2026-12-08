@@ -12,12 +12,18 @@ from sklearn.neighbors import KNeighborsRegressor
 from sklearn.metrics import mean_absolute_error
 from langdetect import detect, LangDetectException, DetectorFactory
 from functools import lru_cache
+from time import perf_counter
 
 DetectorFactory.seed = 42
 import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.feature_selection import SelectKBest, chi2
 from sklearn.decomposition import TruncatedSVD
+from gensim.models import Word2Vec
+import multiprocessing
+from time import perf_counter
+from sklearn.decomposition import PCA
+
 
 # 1. Analyse exploratoire
 
@@ -146,56 +152,52 @@ def split_data(X, y, test_size=0.2, sample_size=None, random_state=42):
 
 # 4. Apprentissage et évaluation
 
-def run_models(
-    X_train,
-    X_test,
-    y_train,
-    y_test,
-    rf_estimators=100,
-    mlp_max_iter=300,
-    knn_neighbors=5
-):
+def run_models(X_train, X_test, y_train, y_test,
+               rf_estimators=100, mlp_max_iter=100, knn_neighbors=5,
+               train_limit=15000):
+    """Utilise un échantillon stratifié et des paramètres de calcul modérés.
+    Le même échantillon stratifié est utilisé pour toutes les représentations.
+    Le jeu de test est conservé intégralement.
+    """
+    if train_limit is not None:
+        if train_limit <= 0:
+            raise ValueError("train_limit doit être positif")
+        if len(y_train) > train_limit:
+            indices, _ = train_test_split(
+                np.arange(len(y_train)), train_size=train_limit,
+                stratify=np.asarray(y_train), random_state=42
+            )
+            X_train = X_train[indices]
+            y_train = np.asarray(y_train)[indices]
 
     models = {
         "Random Forest": RandomForestRegressor(
-            n_estimators=rf_estimators,
-            random_state=42,
-            n_jobs=-1
+            n_estimators=rf_estimators, max_depth=20, random_state=42, n_jobs=-1
         ),
-
         "MLP": MLPRegressor(
-            hidden_layer_sizes=(100, 50),
-            max_iter=mlp_max_iter,
+            hidden_layer_sizes=(100, 50), max_iter=mlp_max_iter,
             random_state=42
         ),
-
         "KNN": KNeighborsRegressor(
-            n_neighbors=knn_neighbors,
-            metric="cosine",
-            n_jobs=-1
+            n_neighbors=knn_neighbors, metric="cosine", n_jobs=-1
         )
     }
 
+    print(f"Train modèles : {len(y_train)} | Test : {len(y_test)}", flush=True)
     results = []
-
     for name, model in models.items():
-
-        # Entraînement
         print(f"Entraînement de {name}...", flush=True)
+        start = perf_counter()
         model.fit(X_train, y_train)
-
-        # Prédiction numérique (sans arrondi)
+        fit_time = perf_counter() - start
         y_pred = model.predict(X_test)
-
-        # Evaluation
+        elapsed = perf_counter() - start
         score = mean_absolute_error(y_test, y_pred)
-        print(f"{name} : MAE = {score:.4f}", flush=True)
-
+        print(f"{name} : MAE = {score:.4f} | Train : {fit_time:.2f} s | Total : {elapsed:.2f} s", flush=True)
         results.append({
-            "Model": name,
-            "MAE": score
+            "Model": name, "MAE": score,
+            "Train time (s)": fit_time, "Total time (s)": elapsed
         })
-
     return pd.DataFrame(results)
 
 
@@ -302,3 +304,229 @@ def analyse_min_df(X_train, values=(1, 2, 5, 10, 20, 30, 50)):
         })
 
     return pd.DataFrame(results)
+
+
+# 8. Visualisations
+
+def plot_languages(df, n=8):
+    counts = df["Language"].value_counts()
+    top = counts.head(n).copy()
+    if len(counts) > n:
+        top.loc["Autres"] = counts.iloc[n:].sum()
+    ax = top.sort_values().plot.barh(figsize=(7, 3.5), color="steelblue", logx=True)
+    ax.set(title="Langues détectées", xlabel="Nombre de commentaires (échelle logarithmique)", ylabel="Langue")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_text_lengths(df):
+    before = df["Text"].str.split().str.len().mean()
+    after = df["Tokens"].str.len().mean()
+    ax = pd.Series({"Avant": before, "Après": after}).plot.bar(figsize=(5, 3), color="steelblue", rot=0)
+    ax.set(title="Effet du prétraitement", ylabel="Nombre moyen de mots par commentaire")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_words(table, score_col, title):
+    ax = table.sort_values(score_col).plot.barh(x="Word", y=score_col, legend=False,
+                                               figsize=(7, 5), color="steelblue")
+    ax.set(title=title, xlabel=score_col, ylabel="Mot")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_svd_variance(svd):
+    values = np.cumsum(svd.explained_variance_ratio_) * 100
+    plt.figure(figsize=(7, 3.5))
+    plt.plot(np.arange(1, len(values) + 1), values)
+    plt.xlabel("Nombre de composantes")
+    plt.ylabel("Variance expliquée cumulée (%)")
+    plt.title("Variance expliquée par TruncatedSVD")
+    plt.grid(alpha=0.25)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_comparison(table, title, ylabel="MAE (plus faible = meilleur)"):
+    data = table.set_index("Model").drop(columns=["Difference"], errors="ignore")
+    if not data.notna().any().any():
+        print("Aucun résultat terminé à afficher.")
+        return
+    ax = data.plot.bar(figsize=(9, 4), rot=0)
+    ax.set(title=title, xlabel="Modèle", ylabel=ylabel)
+    ax.legend(title="Représentation")
+    plt.tight_layout()
+    plt.show()
+
+# 8. Apprentissage de Word2Vec
+
+def train_word2vec(
+    corpus,
+    vector_size=100,
+    window=5,
+    min_count=2,
+    epochs=10
+):
+
+    cores = multiprocessing.cpu_count()
+
+    model = Word2Vec(
+        sentences=corpus,
+        vector_size=vector_size,
+        sg=0,
+        window=window,
+        min_count=min_count,
+        workers=max(1, cores-1),
+        epochs=epochs,
+        seed=42
+    )
+
+    return model
+
+
+def plot_embeddings(model, groups):
+
+    words = []
+    labels = []
+
+    for label, group in groups.items():
+        for word in group:
+            if word in model.wv:
+                words.append(word)
+                labels.append(label)
+
+    vectors = np.array([model.wv[word] for word in words])
+
+    pca = PCA(n_components=2)
+    coordinates = pca.fit_transform(vectors)
+
+    plt.figure(figsize=(10, 7))
+
+    labels = np.array(labels)
+
+    for label in groups:
+        mask = labels == label
+
+        plt.scatter(
+            coordinates[mask, 0],
+            coordinates[mask, 1],
+            label=label
+        )
+
+    for i, word in enumerate(words):
+        plt.annotate(
+            word,
+            (coordinates[i, 0], coordinates[i, 1]),
+            xytext=(5, 5),
+            textcoords="offset points"
+        )
+
+    plt.title("Visualisation des embeddings Word2Vec")
+    plt.xlabel("Composante principale 1")
+    plt.ylabel("Composante principale 2")
+    plt.legend()
+    plt.grid(alpha=0.2)
+    plt.show()
+
+# Vectorisation des documents par moyenne des embeddings
+
+def word2vec_generator(corpus, model):
+
+    vectors = []
+
+    for document in corpus:
+
+        word_vectors = [
+            model.wv[word]
+            for word in document
+            if word in model.wv
+        ]
+
+        if len(word_vectors) > 0:
+            vector = np.mean(word_vectors, axis=0)
+        else:
+            vector = np.zeros(model.vector_size)
+
+        vectors.append(vector)
+
+    return np.array(vectors)
+
+
+def word2vec_tfidf_generator(corpus, model, vectorizer):
+
+    documents = [" ".join(tokens) for tokens in corpus]
+
+    X_tfidf = vectorizer.transform(documents)
+    vocabulary = vectorizer.get_feature_names_out()
+
+    vectors = []
+
+    for i in range(X_tfidf.shape[0]):
+
+        row = X_tfidf[i]
+
+        weighted_vector = np.zeros(model.vector_size)
+        total_weight = 0
+
+        for idx, weight in zip(row.indices, row.data):
+
+            word = vocabulary[idx]
+
+            if word in model.wv:
+                weighted_vector += weight * model.wv[word]
+                total_weight += weight
+
+        if total_weight > 0:
+            weighted_vector /= total_weight
+
+        vectors.append(weighted_vector)
+
+    return np.array(vectors)
+
+
+def plot_embeddings(model, groups):
+
+    embeddings = model.wv if hasattr(model, "wv") else model
+
+    words = []
+    labels = []
+
+    for label, group in groups.items():
+        for word in group:
+            if word in embeddings:
+                words.append(word)
+                labels.append(label)
+
+    vectors = np.array([embeddings[word] for word in words])
+
+    pca = PCA(n_components=2)
+    coordinates = pca.fit_transform(vectors)
+
+    plt.figure(figsize=(10, 7))
+
+    labels = np.array(labels)
+
+    for label in groups:
+        mask = labels == label
+
+        plt.scatter(
+            coordinates[mask, 0],
+            coordinates[mask, 1],
+            label=label
+        )
+
+    for i, word in enumerate(words):
+        plt.annotate(
+            word,
+            (coordinates[i, 0], coordinates[i, 1]),
+            xytext=(5, 5),
+            textcoords="offset points"
+        )
+
+    plt.title("Visualisation des embeddings Word2Vec")
+    plt.xlabel("Composante principale 1")
+    plt.ylabel("Composante principale 2")
+    plt.legend()
+    plt.grid(alpha=0.2)
+    plt.show()
