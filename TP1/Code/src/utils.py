@@ -12,7 +12,6 @@ from sklearn.neighbors import KNeighborsRegressor
 from sklearn.metrics import mean_absolute_error
 from langdetect import detect, LangDetectException, DetectorFactory
 from functools import lru_cache
-from time import perf_counter
 
 DetectorFactory.seed = 42
 import numpy as np
@@ -23,6 +22,8 @@ from gensim.models import Word2Vec
 import multiprocessing
 from time import perf_counter
 from sklearn.decomposition import PCA
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.pipeline import Pipeline
 
 
 # 1. Analyse exploratoire
@@ -359,14 +360,15 @@ def plot_comparison(table, title, ylabel="MAE (plus faible = meilleur)"):
     plt.tight_layout()
     plt.show()
 
-# 8. Apprentissage de Word2Vec
+# 9. Apprentissage de Word2Vec
 
 def train_word2vec(
     corpus,
     vector_size=100,
     window=5,
     min_count=2,
-    epochs=10
+    epochs=10,
+    sg=0
 ):
 
     cores = multiprocessing.cpu_count()
@@ -374,7 +376,7 @@ def train_word2vec(
     model = Word2Vec(
         sentences=corpus,
         vector_size=vector_size,
-        sg=0,
+        sg=sg,
         window=window,
         min_count=min_count,
         workers=max(1, cores-1),
@@ -385,68 +387,27 @@ def train_word2vec(
     return model
 
 
-def plot_embeddings(model, groups):
-
-    words = []
-    labels = []
-
-    for label, group in groups.items():
-        for word in group:
-            if word in model.wv:
-                words.append(word)
-                labels.append(label)
-
-    vectors = np.array([model.wv[word] for word in words])
-
-    pca = PCA(n_components=2)
-    coordinates = pca.fit_transform(vectors)
-
-    plt.figure(figsize=(10, 7))
-
-    labels = np.array(labels)
-
-    for label in groups:
-        mask = labels == label
-
-        plt.scatter(
-            coordinates[mask, 0],
-            coordinates[mask, 1],
-            label=label
-        )
-
-    for i, word in enumerate(words):
-        plt.annotate(
-            word,
-            (coordinates[i, 0], coordinates[i, 1]),
-            xytext=(5, 5),
-            textcoords="offset points"
-        )
-
-    plt.title("Visualisation des embeddings Word2Vec")
-    plt.xlabel("Composante principale 1")
-    plt.ylabel("Composante principale 2")
-    plt.legend()
-    plt.grid(alpha=0.2)
-    plt.show()
 
 # Vectorisation des documents par moyenne des embeddings
 
 def word2vec_generator(corpus, model):
+
+    embeddings = model.wv if hasattr(model, "wv") else model
 
     vectors = []
 
     for document in corpus:
 
         word_vectors = [
-            model.wv[word]
+            embeddings[word]
             for word in document
-            if word in model.wv
+            if word in embeddings
         ]
 
         if len(word_vectors) > 0:
             vector = np.mean(word_vectors, axis=0)
         else:
-            vector = np.zeros(model.vector_size)
+            vector = np.zeros(embeddings.vector_size)
 
         vectors.append(vector)
 
@@ -454,6 +415,8 @@ def word2vec_generator(corpus, model):
 
 
 def word2vec_tfidf_generator(corpus, model, vectorizer):
+
+    embeddings = model.wv if hasattr(model, "wv") else model
 
     documents = [" ".join(tokens) for tokens in corpus]
 
@@ -466,15 +429,15 @@ def word2vec_tfidf_generator(corpus, model, vectorizer):
 
         row = X_tfidf[i]
 
-        weighted_vector = np.zeros(model.vector_size)
+        weighted_vector = np.zeros(embeddings.vector_size)
         total_weight = 0
 
         for idx, weight in zip(row.indices, row.data):
 
             word = vocabulary[idx]
 
-            if word in model.wv:
-                weighted_vector += weight * model.wv[word]
+            if word in embeddings:
+                weighted_vector += weight * embeddings[word]
                 total_weight += weight
 
         if total_weight > 0:
@@ -497,6 +460,10 @@ def plot_embeddings(model, groups):
             if word in embeddings:
                 words.append(word)
                 labels.append(label)
+
+    if len(words) < 2:
+        print("Au moins deux mots présents dans le vocabulaire sont nécessaires pour la PCA.")
+        return
 
     vectors = np.array([embeddings[word] for word in words])
 
@@ -530,3 +497,72 @@ def plot_embeddings(model, groups):
     plt.legend()
     plt.grid(alpha=0.2)
     plt.show()
+
+# 10. Pipeline final
+
+class Word2VecTfidfTransformer(BaseEstimator, TransformerMixin):
+
+    def __init__(self, vector_size=100, window=5,
+                 min_count=2, epochs=10):
+
+        self.vector_size = vector_size
+        self.window = window
+        self.min_count = min_count
+        self.epochs = epochs
+
+    def fit(self, X, y=None):
+
+        corpus = [preprocess_text(text) for text in X]
+
+        # Entraînement de Word2Vec
+        self.model_ = train_word2vec(
+            corpus,
+            vector_size=self.vector_size,
+            window=self.window,
+            min_count=self.min_count,
+            epochs=self.epochs
+        )
+
+        # Apprentissage des poids TF-IDF
+        self.tfidf_ = TfidfVectorizer(
+            tokenizer=str.split,
+            token_pattern=None,
+            lowercase=False
+        )
+
+        self.tfidf_.fit(
+            [" ".join(tokens) for tokens in corpus]
+        )
+
+        return self
+
+    def transform(self, X):
+
+        corpus = [preprocess_text(text) for text in X]
+
+        return word2vec_tfidf_generator(
+            corpus,
+            self.model_,
+            self.tfidf_
+        )
+
+def create_final_pipeline():
+
+    pipeline = Pipeline([
+
+        ("vectorization", Word2VecTfidfTransformer(
+            vector_size=100,
+            window=5,
+            min_count=2,
+            epochs=10
+        )),
+
+        ("regressor", MLPRegressor(
+            hidden_layer_sizes=(100, 50),
+            max_iter=100,
+            random_state=42
+        ))
+
+    ])
+
+    return pipeline
