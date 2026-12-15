@@ -1,93 +1,155 @@
-# ML2
+# ML2 — Traitement de données textuelles
 
+TP de Machine Learning 2 (2026–2027)
 
+## Objectifs
 
-## Getting started
+Le TP1 porte sur le traitement automatique du langage naturel (NLP). La première partie consiste à prédire les notes des commentaires Yelp à partir de leur contenu textuel, en comparant plusieurs méthodes de représentation et trois modèles de régression. La deuxième partie porte sur les réseaux LSTM.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Organisation du dépôt
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+```text
+ML2/
+├── TP1/
+│   ├── Code/
+│   │   ├── data/
+│   │   │   ├── yelp-text-by-stars.csv
+│   │   │   ├── PubMed-multi-label-dataset.csv
+│   │   │   ├── results_svd.csv
+│   │   │   └── results_global.csv
+│   │   ├── models/
+│   │   │   ├── word2vec_yelp.model
+│   │   │   ├── word2vec-google-news-300.gz
+│   │   │   └── pipeline_final.joblib
+│   │   └── src/
+│   │       ├── partie1_SVD.ipynb
+│   │       ├── partie1_word2vec.ipynb
+│   │       ├── utils.py
+│   │       └── Word2Vec_creation.ipynb
+│   └── Atelier Traitement de donnees textuelles.pdf
+├── .gitattributes
+├── .gitignore
+├── requirements.txt
+└── README.md
 ```
-cd existing_repo
-git remote add origin https://forge.univ-lyon1.fr/p2200592/ml2.git
-git branch -M main
-git push -uf origin main
+
+- `partie1_SVD.ipynb` : analyse exploratoire, prétraitement, BoW, TF-IDF, Chi² et SVD.
+- `partie1_word2vec.ipynb` : embeddings Word2Vec, comparaison globale et pipeline final.
+- `utils.py` : fonctions réutilisables de prétraitement, vectorisation, entraînement, évaluation et visualisation.
+- `Word2Vec_creation.ipynb` : notebook de référence fourni par l'enseignant, conservé sans modification.
+
+## Installation et exécution
+
+Prérequis : Python 3 (environnement utilisé : Python 3.12), Git, Git LFS et Jupyter ou VS Code.
+
+```bash
+git lfs install
+git clone https://github.com/Doaa2003/ML2.git
+cd ML2
+git lfs pull
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip install jupyter
 ```
 
-## Integrate with your tools
+Les fichiers volumineux, notamment le modèle Google News et le dataset PubMed, sont configurés pour Git LFS. Le modèle Google News occupe environ 1,7 Go sur disque et nécessite plusieurs Go de RAM pour être chargé. Si un fichier LFS manque, vérifier le téléchargement et le quota du dépôt.
 
-* [Set up project integrations](https://forge.univ-lyon1.fr/p2200592/ml2/-/settings/integrations)
+Depuis la racine du dépôt :
 
-## Collaborate with your team
+```bash
+cd TP1/Code/src
+jupyter notebook
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Exécuter les notebooks dans cet ordre :
 
-## Test and Deploy
+1. `partie1_SVD.ipynb` : génère `../data/results_svd.csv`.
+2. `partie1_word2vec.ipynb` : récupère les résultats précédents, génère `../data/results_global.csv` et entraîne puis sauvegarde le pipeline final.
 
-Use the built-in continuous integration in GitLab.
+Les chemins relatifs sont définis par rapport au dossier `src`. Les ressources NLTK `stopwords` et `wordnet` sont téléchargées par les notebooks.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+## Partie 1 — Prédiction des notes Yelp
 
-***
+### Méthodologie
 
-# Editing this README
+Le corpus est prétraité par détection de langue, normalisation, tokenisation, suppression des mots vides avec conservation des négations et lemmatisation des textes anglais. Les données sont divisées en 80 % pour l'apprentissage (37 896 commentaires) et 20 % pour le test (9 474 commentaires).
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Huit représentations sont étudiées : Bag of Words, TF-IDF, TF-IDF + Chi², TF-IDF + SVD, Word2Vec Yelp, Word2Vec Yelp pondéré par TF-IDF, Google Word2Vec et Google Word2Vec pondéré par TF-IDF.
 
-## Suggestions for a good README
+Les embeddings Yelp sont appris avec CBOW (100 dimensions, fenêtre de contexte de 5, fréquence minimale de 2, 10 époques). Les embeddings Google News pré-entraînés comportent 300 dimensions. Leur qualité est explorée par similarité cosinus et visualisation PCA.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Les trois modèles évalués sont Random Forest, MLP et KNN (distance cosinus), soit 24 configurations. La métrique retenue est la MAE (erreur absolue moyenne) : plus elle est faible, meilleures sont les prédictions. Les régressions comparatives utilisent un sous-échantillon stratifié de 15 000 commentaires d'apprentissage et le même jeu de test.
 
-## Name
-Choose a self-explaining name for your project.
+### Résultats enregistrés
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+| Représentation           | Random Forest |        MLP |    KNN |
+| ------------------------ | ------------: | ---------: | -----: |
+| BoW                      |        0,7872 |     0,7356 | 0,9274 |
+| TF-IDF                   |        0,7900 |     0,7383 | 0,9369 |
+| TF-IDF + Chi²            |        0,7855 |     0,8202 | 0,8776 |
+| TF-IDF + SVD             |        0,7664 |     0,7074 | 0,8719 |
+| Word2Vec Yelp            |        0,7194 |     0,6727 | 0,7355 |
+| Word2Vec Yelp + TF-IDF   |        0,7286 | **0,6708** | 0,7483 |
+| Google Word2Vec          |        0,8129 |     0,6832 | 0,8607 |
+| Google Word2Vec + TF-IDF |        0,8715 |     0,7526 | 0,9117 |
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+La meilleure configuration observée est le MLP associé à Word2Vec Yelp pondéré par TF-IDF. Les résultats peuvent varier légèrement lors d'un nouvel entraînement, notamment du fait de l'apprentissage multithread de Word2Vec.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+### Pipeline final
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```mermaid
+flowchart TD
+    A[Commentaire brut] --> B[Prétraitement et tokenisation]
+    B --> C[Word2Vec Yelp et pondération TF-IDF]
+    C --> D[Vecteur de 100 dimensions]
+    D --> E[MLPRegressor]
+    E --> F[Prédiction de la note]
+    F --> G[Limitation entre 1 et 5]
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Le pipeline Scikit-learn regroupe le prétraitement et la vectorisation dans un transformateur personnalisé, suivi du MLP. Le bornage des notes est appliqué après la prédiction, en dehors du pipeline.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+| Configuration                                          |        MAE |
+| ------------------------------------------------------ | ---------: |
+| Meilleure configuration comparative                    |     0,6708 |
+| Pipeline réentraîné sur le train complet, sans bornage |     0,6347 |
+| Pipeline final avec bornage                            | **0,5896** |
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+L'erreur moyenne finale observée est d'environ 0,59 étoile. Les conditions d'entraînement et de prédiction diffèrent entre le pipeline final et l'étude comparative ; les résultats ne constituent donc pas une comparaison à conditions identiques. Une évaluation indépendante serait nécessaire pour confirmer la performance après sélection du modèle.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+### Réutiliser le pipeline sauvegardé
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Depuis `TP1/Code/src`, dans le même environnement Python que celui utilisé pour l'entraînement :
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+```python
+import joblib
+import numpy as np
+import nltk
+import utils
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+nltk.download("stopwords", quiet=True)
+nltk.download("wordnet", quiet=True)
 
-## License
-For open source projects, say how it is licensed.
+pipeline = joblib.load("../models/pipeline_final.joblib")
+commentaires = ["The food was excellent and the staff was very friendly."]
+notes = np.clip(pipeline.predict(commentaires), 1, 5)
+print(notes.round(2))
+```
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Ne charger que des fichiers Joblib de confiance. Le pipeline final ne nécessite pas le modèle Google News pour prédire.
+
+## Partie 2 — LSTM (à réaliser)
+
+- Expérimentation des LSTM sur les commentaires Yelp.
+- Adaptation à la classification multi-label des abstracts PubMed.
+- Évaluation de la classification avec le F1-score macro.
+
+## Technologies
+
+Python, Pandas, NumPy, Scikit-learn, NLTK, Langdetect, Gensim, Matplotlib, Joblib, Jupyter et Git LFS.
+
+## Auteur
+
+Doaa SAMADI
+Nina ALLAM

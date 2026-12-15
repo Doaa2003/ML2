@@ -354,9 +354,9 @@ def plot_comparison(table, title, ylabel="MAE (plus faible = meilleur)"):
     if not data.notna().any().any():
         print("Aucun résultat terminé à afficher.")
         return
-    ax = data.plot.bar(figsize=(9, 4), rot=0)
+    ax = data.plot.bar(figsize=(13, 5), rot=0)
     ax.set(title=title, xlabel="Modèle", ylabel=ylabel)
-    ax.legend(title="Représentation")
+    ax.legend(title="Représentation", bbox_to_anchor=(1.02, 1), loc="upper left")
     plt.tight_layout()
     plt.show()
 
@@ -500,7 +500,7 @@ def plot_embeddings(model, groups):
 
 # 10. Pipeline final
 
-class Word2VecTfidfTransformer(BaseEstimator, TransformerMixin):
+class Word2VecTfidfTransformer(TransformerMixin, BaseEstimator):
 
     def __init__(self, vector_size=100, window=5,
                  min_count=2, epochs=10):
