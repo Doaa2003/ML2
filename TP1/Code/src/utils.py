@@ -566,3 +566,8 @@ def create_final_pipeline():
     ])
 
     return pipeline
+
+# Préparation des séquences pour le LSTM
+
+def to_sequence(index, text):
+    return [index[word] for word in text if word in index]
