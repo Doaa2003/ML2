@@ -154,23 +154,10 @@ def split_data(X, y, test_size=0.2, sample_size=None, random_state=42):
 # 4. Apprentissage et évaluation
 
 def run_models(X_train, X_test, y_train, y_test,
-               rf_estimators=100, mlp_max_iter=100, knn_neighbors=5,
-               train_limit=15000):
-    """Utilise un échantillon stratifié et des paramètres de calcul modérés.
-    Le même échantillon stratifié est utilisé pour toutes les représentations.
+               rf_estimators=100, mlp_max_iter=100, knn_neighbors=5):
+    """Entraîne les modèles sur toutes les données d'entraînement.
     Le jeu de test est conservé intégralement.
     """
-    if train_limit is not None:
-        if train_limit <= 0:
-            raise ValueError("train_limit doit être positif")
-        if len(y_train) > train_limit:
-            indices, _ = train_test_split(
-                np.arange(len(y_train)), train_size=train_limit,
-                stratify=np.asarray(y_train), random_state=42
-            )
-            X_train = X_train[indices]
-            y_train = np.asarray(y_train)[indices]
-
     models = {
         "Random Forest": RandomForestRegressor(
             n_estimators=rf_estimators, max_depth=20, random_state=42, n_jobs=-1
@@ -546,15 +533,25 @@ class Word2VecTfidfTransformer(TransformerMixin, BaseEstimator):
             self.tfidf_
         )
 
+
+class CleanTextTransformer(TransformerMixin, BaseEstimator):
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        return [" ".join(preprocess_text(text)) for text in X]
+
+
 def create_final_pipeline():
 
     pipeline = Pipeline([
 
-        ("vectorization", Word2VecTfidfTransformer(
-            vector_size=100,
-            window=5,
-            min_count=2,
-            epochs=10
+        ("preprocessing", CleanTextTransformer()),
+
+        ("vectorization", CountVectorizer(
+            min_df=10,
+            max_features=4000
         )),
 
         ("regressor", MLPRegressor(
