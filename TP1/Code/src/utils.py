@@ -571,3 +571,25 @@ def create_final_pipeline():
 
 def to_sequence(index, text):
     return [index[word] for word in text if word in index]
+
+def pad_token_sequences(sequences, max_length):
+    from tensorflow.keras.preprocessing.sequence import pad_sequences
+
+    return pad_sequences(
+        sequences,
+        maxlen=max_length,
+        padding="post",
+        truncating="pre",
+        value=0
+    )
+
+def build_embedding_matrix(embeddings, word2idx):
+    matrix = np.zeros(
+        (len(word2idx) + 1, embeddings.vector_size),
+        dtype=np.float32
+    )
+
+    for word, idx in word2idx.items():
+        matrix[idx] = embeddings[word]
+
+    return matrix
