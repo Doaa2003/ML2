@@ -56,7 +56,7 @@ l'arborescence. Le modèle Google Word2Vec est volumineux
 
 ## Travail réalisé
 
-### Partie 1 - Yelp (Doaa)
+### Partie 1 - Yelp
 
 Nous avons comparé plusieurs représentations (BoW, TF-IDF,
 SVD, Word2Vec) avec trois modèles de régression :
@@ -64,7 +64,7 @@ Random Forest, MLP et KNN.
 
 Un pipeline final MLP a ensuite été sauvegardé.
 
-### Partie 2 - LSTM (Nina)
+### Partie 2 - LSTM
 
 Sur Yelp, nous avons entraîné deux LSTM en utilisant les
 embeddings Word2Vec Yelp et Google afin de prendre en
