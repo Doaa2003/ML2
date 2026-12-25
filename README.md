@@ -21,17 +21,20 @@ Les fichiers du TP sont organisés de la manière suivante :
 ```text
 TP1/
 └── Code/
-    ├── src/
+    ├── notebook/
+    │   ├── Word2Vec_creation.ipynb
     │   ├── partie1_SVD.ipynb
     │   ├── partie1_word2vec.ipynb
     │   ├── partie2_LSTM_Yelp.ipynb
-    │   ├── partie2_PubMed.ipynb
+    │   └── partie2_PubMed.ipynb
+    ├── src/
     │   └── utils.py
     ├── data/
     └── models/
 ```
 
-- `src/` : notebooks et fonctions réutilisables.
+- `notebook/` : notebooks du TP.
+- `src/` : fonctions réutilisables importées par les notebooks.
 - `data/` : jeux de données et résultats CSV.
 - `models/` : modèles entraînés et paramètres sauvegardés.
 
@@ -46,23 +49,30 @@ git lfs pull
 python3.12 -m venv .venv312
 source .venv312/bin/activate
 pip install -r requirements.txt
-cd TP1/Code/src
+cd TP1/Code/notebook
 jupyter notebook
 ```
 
-Exécuter les quatre notebooks dans l'ordre indiqué dans
-l'arborescence. Le modèle Google Word2Vec est volumineux
-(environ 1,7 Go).
+e readmeLes notebooks configurent automatiquement le chemin d'import vers `src/`
+ainsi que les chemins relatifs vers `data/` et `models/`. Les notebooks
+principaux sont `partie1_SVD.ipynb`, `partie1_word2vec.ipynb` et
+`partie2_PubMed.ipynb`. `partie2_LSTM_Yelp.ipynb` est une comparaison
+complémentaire sur Yelp et `Word2Vec_creation.ipynb` illustre l'entraînement
+de Word2Vec. Le modèle Google Word2Vec est volumineux (environ 1,7 Go).
 
 ## Travail réalisé
 
 ### Partie 1 - Yelp
 
-Nous avons comparé plusieurs représentations (BoW, TF-IDF,
-SVD, Word2Vec) avec trois modèles de régression :
-Random Forest, MLP et KNN.
+Nous avons comparé les représentations BoW, TF-IDF, TF-IDF + Chi²,
+TF-IDF + SVD et Word2Vec avec trois modèles de régression :
+Random Forest, MLP et KNN. Les modèles classiques sont entraînés sur
+l'ensemble des 37 896 commentaires du train.
 
-Un pipeline final MLP a ensuite été sauvegardé.
+La meilleure configuration comparée est MLP + BoW (MAE 0.6040).
+Le pipeline sauvegardé utilise cette même configuration. Il obtient une
+MAE de 0.5838 après bornage des prédictions entre 1 et 5 ; ce score borné
+n'est pas directement comparable au score de comparaison non borné.
 
 ### Partie 2 - LSTM
 
@@ -82,8 +92,8 @@ jeu de validation.
 
 | Modèle | MAE |
 |---|---:|
-| MLP - Word2Vec Yelp | 0.6639 |
-| Pipeline final MLP - Word2Vec Yelp + TF-IDF | 0.6106 |
+| MLP - BoW (comparaison Partie 1) | 0.6040 |
+| Pipeline final MLP - BoW (prédictions bornées) | 0.5838 |
 | LSTM - Google Word2Vec | 0.5101 |
 | **LSTM - Word2Vec Yelp** | **0.5014** |
 
