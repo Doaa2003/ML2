@@ -590,3 +590,207 @@ def build_embedding_matrix(embeddings, word2idx):
         matrix[idx] = embeddings[word]
 
     return matrix
+
+# Modèles LSTM pour Yelp et PubMed
+
+def _lstm_layers(embedding_matrix, max_length):
+    """Couches communes avec embeddings figés et masquage du remplissage."""
+    from tensorflow.keras.layers import Input, Embedding, LSTM
+
+    vocab_size, dimension = embedding_matrix.shape
+    return [
+        Input(shape=(max_length,), dtype="int32"),
+        Embedding(input_dim=vocab_size, output_dim=dimension,
+                  weights=[embedding_matrix], trainable=False, mask_zero=True),
+        LSTM(100, dropout=0.2)
+    ]
+
+
+def build_lstm_regression(embedding_matrix, max_length):
+    """Construit le modèle de prédiction des notes Yelp."""
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.layers import Dense
+
+    model = Sequential(_lstm_layers(embedding_matrix, max_length) + [Dense(1)])
+    model.compile(optimizer="adam", loss="mae", metrics=["mae"])
+    return model
+
+
+def build_lstm_multilabel(embedding_matrix, max_length, n_labels):
+    """Prédit une probabilité indépendante par catégorie PubMed."""
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.layers import Dense
+
+    model = Sequential(_lstm_layers(embedding_matrix, max_length) + [
+        Dense(n_labels, activation="sigmoid")
+    ])
+    model.compile(optimizer="adam", loss="binary_crossentropy")
+    return model
+
+
+def train_lstm(model, X_train, y_train, epochs=10, batch_size=128,
+               validation_split=0.1, verbose=1):
+    """Entraîne le modèle et renvoie l'historique Keras."""
+    return model.fit(X_train, y_train, epochs=epochs, batch_size=batch_size,
+                     validation_split=validation_split, verbose=verbose)
+
+
+def plot_training_history(history, metric, ylabel, title):
+    """Compare les courbes d'apprentissage et de validation."""
+    plt.figure(figsize=(10, 5))
+    for key, label in [(metric, "Apprentissage"), ("val_" + metric, "Validation")]:
+        values = history.history[key]
+        plt.plot(range(1, len(values) + 1), values, marker="o", label=label)
+    plt.xlabel("Époques")
+    plt.ylabel(ylabel)
+    plt.title(title)
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def evaluate_regression(model, X_test, y_test):
+    """Renvoie les notes bornées entre 1 et 5, la MAE, la RMSE et le R²."""
+    from sklearn.metrics import mean_squared_error, r2_score
+
+    predictions = np.clip(model.predict(X_test, verbose=0).ravel(), 1, 5)
+    mae = mean_absolute_error(y_test, predictions)
+    rmse = np.sqrt(mean_squared_error(y_test, predictions))
+    return predictions, mae, rmse, r2_score(y_test, predictions)
+
+
+def evaluate_multilabel(y_true, probabilities, thresholds=0.5):
+    """Applique un seuil global ou par catégorie et calcule le F1 macro."""
+    from sklearn.metrics import f1_score
+
+    predictions = (probabilities >= thresholds).astype(int)
+    return predictions, f1_score(y_true, predictions, average="macro", zero_division=0)
+
+
+def optimize_thresholds(y_val, probabilities, thresholds=None):
+    """Maximise le F1 de chaque catégorie sur la validation uniquement."""
+    from sklearn.metrics import f1_score
+
+    if thresholds is None:
+        thresholds = np.arange(0.1, 0.91, 0.05)
+    y_val = np.asarray(y_val)
+    best = []
+    for i in range(y_val.shape[1]):
+        scores = [
+            f1_score(y_val[:, i], (probabilities[:, i] >= t).astype(int),
+                     zero_division=0)
+            for t in thresholds
+        ]
+        best.append(thresholds[np.argmax(scores)])
+    return np.array(best)
+
+
+def build_bilstm_regression(embedding_matrix, max_length):
+    """Construit un modèle BiLSTM pour la prédiction des notes Yelp."""
+
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.layers import (
+        Input, Embedding, LSTM, Dense, Bidirectional
+    )
+
+    vocab_size, dimension = embedding_matrix.shape
+
+    model = Sequential([
+        Input(shape=(max_length,), dtype="int32"),
+
+        Embedding(
+            input_dim=vocab_size,
+            output_dim=dimension,
+            weights=[embedding_matrix],
+            trainable=False,
+            mask_zero=True
+        ),
+
+        Bidirectional(
+            LSTM(100, recurrent_dropout=0.2),
+            merge_mode="concat"
+        ),
+
+        Dense(1)
+    ])
+
+    model.compile(
+        optimizer="adam",
+        loss="mae",
+        metrics=["mae"]
+    )
+
+    return model
+
+
+def build_stacked_bilstm_regression(embedding_matrix, max_length):
+    """Construit un modèle Stacked BiLSTM pour la régression Yelp."""
+
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.layers import (
+        Input, Embedding, LSTM, Dense, Bidirectional
+    )
+
+    vocab_size, dimension = embedding_matrix.shape
+
+    model = Sequential([
+        Input(shape=(max_length,), dtype="int32"),
+
+        Embedding(
+            input_dim=vocab_size,
+            output_dim=dimension,
+            weights=[embedding_matrix],
+            trainable=False,
+            mask_zero=True
+        ),
+
+        Bidirectional(
+            LSTM(
+                100,
+                recurrent_dropout=0.2,
+                return_sequences=True
+            ),
+            merge_mode="concat"
+        ),
+
+        Bidirectional(
+            LSTM(
+                100,
+                recurrent_dropout=0.2,
+                return_sequences=False
+            ),
+            merge_mode="concat"
+        ),
+
+        Dense(1)
+    ])
+
+    model.compile(
+        optimizer="adam",
+        loss="mae",
+        metrics=["mae"]
+    )
+
+    return model
+
+
+def extract_lstm_features(model, X_train, X_test):
+    """Extrait les représentations avant la couche Dense finale."""
+
+    from tensorflow.keras.models import Model
+
+    feature_extractor = Model(
+        inputs=model.inputs,
+        outputs=model.layers[-2].output
+    )
+
+    X_train_features = feature_extractor.predict(
+        X_train, batch_size=128, verbose=1
+    )
+
+    X_test_features = feature_extractor.predict(
+        X_test, batch_size=128, verbose=1
+    )
+
+    return feature_extractor, X_train_features, X_test_features

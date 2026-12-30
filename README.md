@@ -38,88 +38,90 @@ TP1/
 - `data/` : jeux de données et résultats CSV.
 - `models/` : modèles entraînés et paramètres sauvegardés.
 
-Les notebooks fournis par le professeur sont conservés comme références.
-
 ## Installation et exécution
 
-Depuis la racine du dépôt, avec Python 3.12 et Git LFS installés :
+Depuis le dossier `Code/` (dans `TP1/` pour le dépôt Git), avec Python 3.10.12 :
 
 ```bash
-git lfs pull
-python3.12 -m venv .venv312
-source .venv312/bin/activate
-pip install -r requirements.txt
-cd TP1/Code/notebook
+python3.10 -m venv .venv
+source .venv/bin/activate
+pip install numpy pandas matplotlib nltk scikit-learn gensim langdetect tensorflow joblib notebook
+cd notebook
 jupyter notebook
 ```
 
-e readmeLes notebooks configurent automatiquement le chemin d'import vers `src/`
-ainsi que les chemins relatifs vers `data/` et `models/`. Les notebooks
-principaux sont `partie1_SVD.ipynb`, `partie1_word2vec.ipynb` et
-`partie2_PubMed.ipynb`. `partie2_LSTM_Yelp.ipynb` est une comparaison
-complémentaire sur Yelp et `Word2Vec_creation.ipynb` illustre l'entraînement
-de Word2Vec. Le modèle Google Word2Vec est volumineux (environ 1,7 Go).
+## Données nécessaires
+
+Les fichiers `yelp-text-by-stars.csv` et `PubMed-multi-label-dataset.csv` sont dans `data/`.
+
+**Google Word2Vec** (1,7 Go) est absent du ZIP. Après téléchargement,
+le fichier `word2vec-google-news-300.gz` doit être placé dans le dossier
+`TP1/Code/models/` sans être décompressé.
+
+Pour télécharger le modèle et le placer automatiquement dans ce dossier,
+exécutez la cellule suivante dans `partie1_word2vec.ipynb` avant son
+chargement. Le notebook `partie2_LSTM_Yelp.ipynb` réutilise le même fichier.
+
+```python
+from pathlib import Path
+import shutil
+import gensim.downloader as api
+
+path = Path("../models/word2vec-google-news-300.gz")
+path.parent.mkdir(exist_ok=True)
+if not path.is_file():
+    shutil.copyfile(api.load("word2vec-google-news-300", return_path=True), path)
+```
+
+## Ordre d'exécution
+
+1. `partie1_SVD.ipynb` — Prétraitement, BoW, TF-IDF, Chi² et SVD.
+2. `partie1_word2vec.ipynb` — Word2Vec Yelp et Google, comparaison et pipeline.
+3. `partie2_LSTM_Yelp.ipynb` — LSTM Yelp et Google, bonus en section 3.
+4. `partie2_PubMed.ipynb` — Classification multi-label, indépendante de Yelp.
 
 ## Travail réalisé
 
 ### Partie 1 - Yelp
 
-Nous avons comparé les représentations BoW, TF-IDF, TF-IDF + Chi²,
-TF-IDF + SVD et Word2Vec avec trois modèles de régression :
-Random Forest, MLP et KNN. Les modèles classiques sont entraînés sur
-l'ensemble des 37 896 commentaires du train.
-
-La meilleure configuration comparée est MLP + BoW (MAE 0.6040).
-Le pipeline sauvegardé utilise cette même configuration. Il obtient une
-MAE de 0.5838 après bornage des prédictions entre 1 et 5 ; ce score borné
-n'est pas directement comparable au score de comparaison non borné.
+Nous avons comparé huit représentations avec Random Forest, MLP et KNN.
+Le pipeline reprend BoW + MLP, le meilleur des 24 essais selon la MAE.
 
 ### Partie 2 - LSTM
 
-Sur Yelp, nous avons entraîné deux LSTM en utilisant les
-embeddings Word2Vec Yelp et Google afin de prendre en
-compte l'ordre des mots.
+Sur Yelp, nous comparons les embeddings Yelp et Google. Sur PubMed, nous
+entraînons Word2Vec sur les résumés et ajustons un seuil par catégorie sur la validation.
 
-Sur PubMed, nous avons entraîné un Word2Vec sur les résumés,
-puis un LSTM prédisant 14 catégories.
-
-Nous avons également optimisé les seuils de décision sur le
-jeu de validation.
+**Bonus** — Nous comparons trois architectures avec Word2Vec Yelp et réutilisons
+les 100 variables extraites du LSTM simple avec les trois modèles classiques.
 
 ## Résultats
 
 ### Yelp - Régression
 
-| Modèle | MAE |
-|---|---:|
-| MLP - BoW (comparaison Partie 1) | 0.6040 |
-| Pipeline final MLP - BoW (prédictions bornées) | 0.5838 |
-| LSTM - Google Word2Vec | 0.5101 |
-| **LSTM - Word2Vec Yelp** | **0.5014** |
+| Modèle                                   |        MAE |
+| ---------------------------------------- | ---------: |
+| MLP - BoW (prédictions brutes)           |     0,6040 |
+| Pipeline MLP - BoW (prédictions bornées) |     0,5838 |
+| LSTM - Google Word2Vec                   |     0,5058 |
+| LSTM - Word2Vec Yelp                     |     0,4920 |
+| BiLSTM - Word2Vec Yelp                   |     0,5084 |
+| **Stacked BiLSTM - Word2Vec Yelp**       | **0,4780** |
 
-Le LSTM Yelp obtient la plus faible MAE.
+Les modèles utilisent les mêmes 9 474 avis de test. Les prédictions des LSTM
+et du pipeline sont bornées entre 1 et 5 pour l’évaluation.
 
-Les modèles classiques ont toutefois été comparés sur un
-sous-ensemble de 15 000 observations, contrairement aux LSTM.
-
-Le pipeline final utilise la variante pondérée par TF-IDF,
-même si la moyenne simple est légèrement meilleure dans
-le comparatif initial.
+Avec les variables du LSTM, Random Forest obtient la meilleure MAE des
+27 essais classiques (0,5485), devant KNN (0,5601) et le MLP (0,5851).
 
 ### PubMed - Classification multi-label
 
-| Modèle | F1-score macro |
-|---|---:|
-| LSTM avec seuil de 0,5 | 0.7276 |
-| **LSTM avec seuils optimisés** | **0.7542** |
-
-L'optimisation des seuils améliore le F1-score macro de
-2,66 points, notamment pour les catégories minoritaires.
+| Modèle                         | F1-score macro |
+| ------------------------------ | -------------: |
+| LSTM avec seuil de 0,5         |         0,7202 |
+| **LSTM avec seuils optimisés** |     **0,7543** |
 
 ## Conclusion
 
-Les LSTM obtiennent les meilleures performances observées
-sur Yelp.
-
-Sur PubMed, l'adaptation des seuils permet d'améliorer
-les prédictions sans réentraîner le réseau.
+Le Stacked BiLSTM obtient la plus faible MAE sur Yelp. Sur PubMed,
+l’ajustement des seuils améliore le F1 macro de 3,41 points sans réentraînement.

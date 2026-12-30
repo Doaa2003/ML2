@@ -1,2 +1,2 @@
 Model,Representation,F1_macro_initial,F1_macro_optimized
-LSTM,Word2Vec PubMed,0.7275763113661746,0.7542233332578119
+LSTM,Word2Vec PubMed,0.7201744943128883,0.7542781513781828
