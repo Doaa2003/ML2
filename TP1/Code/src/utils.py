@@ -153,6 +153,11 @@ def split_data(X, y, test_size=0.2, sample_size=None, random_state=42):
 
 # 4. Apprentissage et évaluation
 
+def clip_yelp_ratings(predictions):
+    """Ramène les prédictions à l'échelle de Yelp sans les arrondir."""
+    return np.clip(predictions, 1, 5)
+
+
 def run_models(X_train, X_test, y_train, y_test,
                rf_estimators=100, mlp_max_iter=100, knn_neighbors=5):
     """Entraîne les modèles sur toutes les données d'entraînement.
@@ -178,7 +183,7 @@ def run_models(X_train, X_test, y_train, y_test,
         start = perf_counter()
         model.fit(X_train, y_train)
         fit_time = perf_counter() - start
-        y_pred = model.predict(X_test)
+        y_pred = clip_yelp_ratings(model.predict(X_test))
         elapsed = perf_counter() - start
         score = mean_absolute_error(y_test, y_pred)
         print(f"{name} : MAE = {score:.4f} | Train : {fit_time:.2f} s | Total : {elapsed:.2f} s", flush=True)
@@ -651,13 +656,9 @@ def plot_training_history(history, metric, ylabel, title):
 
 
 def evaluate_regression(model, X_test, y_test):
-    """Renvoie les notes bornées entre 1 et 5, la MAE, la RMSE et le R²."""
-    from sklearn.metrics import mean_squared_error, r2_score
-
-    predictions = np.clip(model.predict(X_test, verbose=0).ravel(), 1, 5)
-    mae = mean_absolute_error(y_test, predictions)
-    rmse = np.sqrt(mean_squared_error(y_test, predictions))
-    return predictions, mae, rmse, r2_score(y_test, predictions)
+    """Renvoie les notes Yelp bornées entre 1 et 5 et leur MAE."""
+    predictions = clip_yelp_ratings(model.predict(X_test, verbose=0).ravel())
+    return predictions, mean_absolute_error(y_test, predictions)
 
 
 def evaluate_multilabel(y_true, probabilities, thresholds=0.5):

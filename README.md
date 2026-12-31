@@ -101,27 +101,27 @@ les 100 variables extraites du LSTM simple avec les trois modèles classiques.
 
 | Modèle                                   |        MAE |
 | ---------------------------------------- | ---------: |
-| MLP - BoW (prédictions brutes)           |     0,6040 |
-| Pipeline MLP - BoW (prédictions bornées) |     0,5838 |
+| MLP - BoW (pipeline final)               |     0,5838 |
 | LSTM - Google Word2Vec                   |     0,5058 |
-| LSTM - Word2Vec Yelp                     |     0,4920 |
-| BiLSTM - Word2Vec Yelp                   |     0,5084 |
-| **Stacked BiLSTM - Word2Vec Yelp**       | **0,4780** |
+| LSTM - Word2Vec Yelp                     |     0,5036 |
+| BiLSTM - Word2Vec Yelp                   |     0,5178 |
+| **Stacked BiLSTM - Word2Vec Yelp**       | **0,4765** |
 
-Les modèles utilisent les mêmes 9 474 avis de test. Les prédictions des LSTM
-et du pipeline sont bornées entre 1 et 5 pour l’évaluation.
+Tous les modèles Yelp sont évalués sur les mêmes 9 474 avis de test. Nous appliquons
+`clip_yelp_ratings` avant le calcul de la MAE. Les notes prédites sont
+bornées entre 1 et 5 sans arrondi.
 
 Avec les variables du LSTM, Random Forest obtient la meilleure MAE des
-27 essais classiques (0,5485), devant KNN (0,5601) et le MLP (0,5851).
+27 essais classiques (0,5427), devant KNN (0,5557) et le MLP (0,5633).
 
 ### PubMed - Classification multi-label
 
 | Modèle                         | F1-score macro |
 | ------------------------------ | -------------: |
-| LSTM avec seuil de 0,5         |         0,7202 |
-| **LSTM avec seuils optimisés** |     **0,7543** |
+| LSTM avec seuil de 0,5         |         0,7193 |
+| **LSTM avec seuils optimisés** |     **0,7542** |
 
 ## Conclusion
 
 Le Stacked BiLSTM obtient la plus faible MAE sur Yelp. Sur PubMed,
-l’ajustement des seuils améliore le F1 macro de 3,41 points sans réentraînement.
+l’ajustement des seuils améliore le F1 macro de 3,49 points sans réentraînement.
